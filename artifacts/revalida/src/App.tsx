@@ -46,10 +46,6 @@ import Estacao from "@/pages/training/Estacao";
 
 const queryClient = new QueryClient();
 
-/**
- * Listens for a recoveryRoute set by TrainingContext after session restoration.
- * Navigates once then clears the route so it doesn't trigger again.
- */
 function SessionRecoveryHandler() {
   const { recoveryRoute, clearRecoveryRoute } = useTraining();
   const [, setLocation] = useLocation();

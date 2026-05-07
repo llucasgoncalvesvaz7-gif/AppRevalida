@@ -332,23 +332,43 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
    * Inicia o timer da estação a partir de um timestamp.
    * Usado tanto pelo médico (timestamp local) quanto pelo paciente (timestamp recebido).
    * Compensa automaticamente latência de rede.
+   *
+   * @param opts.durationMin — sobrescreve cfg.tempoMin; necessário durante recovery,
+   *   quando setConfig() ainda não foi commitado pelo React e configRef.current é null.
+   * @param opts.preserveSessionState — se true, não reseta impressosLiberados/pepRespostas
+   *   nem inicia marks simulados (usado em recovery de sessão em andamento).
    */
   const startTimerAt = useCallback(
-    (startedAtTs: number) => {
+    (
+      startedAtTs: number,
+      opts?: { durationMin?: number; preserveSessionState?: boolean },
+    ) => {
       const cfg = configRef.current;
       const r = roleRef.current;
-      if (!cfg) return;
+      const durationMin = opts?.durationMin ?? cfg?.tempoMin;
+      if (!durationMin) return;
 
-      const total = cfg.tempoMin * 60;
-      // Compensar latência: calcular quanto tempo já passou desde o início real
-      const elapsed = Math.max(0, Math.floor((Date.now() - startedAtTs) / 1000));
-      const remaining = Math.max(1, total - elapsed);
+      const totalSec = durationMin * 60;
+      // Calcular tempo restante autoritativo a partir do timestamp real de início
+      const elapsedSec = Math.max(0, Math.floor((Date.now() - startedAtTs) / 1000));
+      const remaining = Math.max(0, totalSec - elapsedSec);
+
+      // Edge case: o timer já expirou durante o gap de recovery (ex: refresh demorado)
+      if (remaining === 0) {
+        setRemainingSec(0);
+        setStartedAt(startedAtTs);
+        setStatus("ended");
+        setEndedAt(Date.now());
+        return;
+      }
 
       setRemainingSec(remaining);
       setStartedAt(startedAtTs);
       setEndedAt(null);
-      setImpressosLiberados([]);
-      setPepRespostas({});
+      if (!opts?.preserveSessionState) {
+        setImpressosLiberados([]);
+        setPepRespostas({});
+      }
       setStatus("running");
       manager.setStatus("in_session");
 
@@ -367,9 +387,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         });
       }, 1000);
 
-      // Simulated PEP marks only for mock multiplayer (not solo — user self-evaluates)
-      if (r === "medico" && partnerIdRef.current !== "__solo__") {
-        const cl = checklistCacheRef.current.find((c) => c.id === cfg.checklistId);
+      // Simulated PEP marks — only for mock multiplayer, skipped on recovery
+      if (!opts?.preserveSessionState && r === "medico" && partnerIdRef.current !== "__solo__") {
+        const cl = checklistCacheRef.current.find((c) => c.id === cfg?.checklistId);
         if (cl && cl.pepBlocks.length > 0) {
           const pending = [...cl.pepBlocks];
           clearSimulatedMedicoMarks();
@@ -381,7 +401,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
             const resposta: PepResposta =
               rv < 0.55 ? "adequado" : rv < 0.85 ? "parcial" : "inadequado";
             setPepRespostas((prev) => ({ ...prev, [block.id]: resposta }));
-          }, Math.max(8000, (cfg.tempoMin * 60 * 1000) / Math.max(cl.pepBlocks.length, 1)));
+          }, Math.max(8000, (durationMin * 60 * 1000) / Math.max(cl.pepBlocks.length, 1)));
         }
       }
     },
@@ -496,8 +516,14 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
             break;
           case "running":
           case "paused_disconnect":
-            if (session.timer_started_at) {
-              startTimerAtRef.current(new Date(session.timer_started_at).getTime());
+            if (session.timer_started_at && session.duration_minutes) {
+              // Passa durationMin explicitamente porque setConfig() ainda não foi
+              // commitado pelo React neste ponto (configRef.current ainda é null).
+              // preserveSessionState evita reset de impressos/pep já em andamento.
+              startTimerAtRef.current(new Date(session.timer_started_at).getTime(), {
+                durationMin: session.duration_minutes as number,
+                preserveSessionState: true,
+              });
             } else {
               setStatus("running");
             }
@@ -590,6 +616,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     // Ambos os papéis atribuídos — avançar para a próxima fase
     manager.onRolesComplete((myRole) => {
+      if (isRestoringSessionRef.current) return;
       setRole(myRole);
       if (myRole === "paciente") {
         setStatus("config");
@@ -620,6 +647,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     // Paciente enviou configuração — médico recebe e pode iniciar
     manager.onPartnerConfigured((cfg) => {
+      if (isRestoringSessionRef.current) return;
       setConfig({ checklistId: cfg.checklistId, tempoMin: cfg.tempoMin });
       // Persist checklist info for recovery
       const sid = activeSessionIdRef.current;
@@ -633,6 +661,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     // Médico iniciou a estação — paciente recebe e inicia com mesmo timestamp
     manager.onPartnerStartedSession((startedAtTs) => {
+      if (isRestoringSessionRef.current) return;
       startTimerAtRef.current(startedAtTs);
       // Sync timer start in DB
       const sid = activeSessionIdRef.current;
@@ -655,6 +684,7 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
     // Parceiro encerrou a estação — encerrar localmente SEM re-broadcast
     manager.onSessionEnded(() => {
+      if (isRestoringSessionRef.current) return;
       if (statusRef.current === "ended") return;
       if (tickRef.current) {
         window.clearInterval(tickRef.current);
@@ -686,6 +716,8 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       // Só actuar nas fases activas da estação (running ou waiting_start)
       const s = statusRef.current;
       if (s !== "running" && s !== "waiting") return;
+      // Bloquear durante configuring_station: médico ainda aguardando config do paciente
+      if (s === "waiting" && configRef.current === null) return;
       if (partnerDisconnectedRef.current) return; // already handling
 
       setPartnerDisconnected(true);
@@ -720,11 +752,13 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       // Ignorar eventos de reconexão durante recovery
       if (isRestoringSessionRef.current) return;
       if (!partnerDisconnectedRef.current) return;
+      // Bloquear durante configuring_station
+      const s = statusRef.current;
+      if (s === "waiting" && configRef.current === null) return;
 
       setPartnerDisconnected(false);
 
       // Resume timer if session was running
-      const s = statusRef.current;
       if (s === "running" && remainingSecRef.current > 0) {
         if (tickRef.current) window.clearInterval(tickRef.current);
         tickRef.current = window.setInterval(() => {
@@ -872,10 +906,16 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
 
   const connectionState = useMemo<ConnectionState>(() => {
     if (isRestoringSession) return "restoring_session";
-    if (!realtimeState.isConnected && status !== "idle") return "self_reconnecting";
-    if (partnerDisconnected) return "partner_disconnected";
+    // Só exibir alertas de conexão nas fases ativas onde eles são relevantes:
+    //   - "running"              → estação em andamento
+    //   - "waiting" + config set → waiting_start (médico pronto para iniciar)
+    // Suprimir durante configuring_station (config/waiting sem config) e role-select.
+    const inMonitoredPhase =
+      status === "running" || (status === "waiting" && config !== null);
+    if (!realtimeState.isConnected && inMonitoredPhase) return "self_reconnecting";
+    if (partnerDisconnected && inMonitoredPhase) return "partner_disconnected";
     return "connected";
-  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status]);
+  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status, config]);
 
   const isSolo = partnerId === "__solo__";
 

@@ -87,6 +87,28 @@ const INVITE_TIMEOUT_MS = 30_000;
 const MATCHMAKING_TIMEOUT_MS = 20_000;
 const MAX_DEDUP_SIZE = 200;
 
+/**
+ * Lightweight djb2 hash of a string — used to discriminate events that share
+ * the same sender/type/timestamp but carry different payloads.
+ * Returns a fixed-length hex string so the dedup key stays compact.
+ */
+function hashStr(s: string): string {
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) {
+    h = ((h << 5) + h) ^ s.charCodeAt(i);
+    h = h >>> 0; // keep unsigned 32-bit
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+function dedupKey(e: RealtimeEvent): string {
+  if (e.id) return e.id;
+  const payloadFingerprint = e.payload
+    ? hashStr(JSON.stringify(e.payload))
+    : "no-payload";
+  return `${e.sender_id}:${e.type}:${e.timestamp}:${payloadFingerprint}`;
+}
+
 const EMPTY_SESSION: SessionSyncState = {
   partnerId: null,
   myRole: null,
@@ -318,7 +340,7 @@ export class RealtimeStateManager {
         if (e.target_id && e.target_id !== uid) return;
         if (e.sender_id === uid) return;
 
-        const key = e.id ?? `${e.sender_id}:${e.type}:${e.timestamp}`;
+        const key = dedupKey(e);
         if (this._processedIds.has(key)) return;
         this._processedIds.add(key);
         if (this._processedIds.size > MAX_DEDUP_SIZE) {

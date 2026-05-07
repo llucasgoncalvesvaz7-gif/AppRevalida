@@ -409,6 +409,10 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     }
     if (statusRef.current !== "idle") return;
 
+    // Cancellation token: se o efeito re-executar (userId mudou, logout, etc.)
+    // antes da promise resolver, nenhum estado stale é commitado.
+    let cancelled = false;
+
     // Clean up zombie sessions from previous tabs/crashes
     cleanupOrphanSessions(userId);
 
@@ -419,26 +423,32 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
         // O await abaixo (fetchProfile) quebra o batch do React 18.
         // Liberar o recovery SOMENTE depois de todos os estados estarem definidos.
 
+        if (cancelled) return;
+
         if (!session) {
-          setIsRestoringSession(false);
+          if (!cancelled) setIsRestoringSession(false);
           return;
         }
         // Safety: não sobrescrever sessão local ativa
         if (statusRef.current !== "idle") {
-          setIsRestoringSession(false);
+          if (!cancelled) setIsRestoringSession(false);
           return;
         }
 
         const amHost = session.host_user_id === userId;
         const partnerId = amHost ? session.guest_user_id : session.host_user_id;
         if (!partnerId) {
-          setIsRestoringSession(false);
+          if (!cancelled) setIsRestoringSession(false);
           return;
         }
 
         // Resolve partner name — await aqui quebra o microtask; por isso
         // isRestoringSession deve permanecer true até DEPOIS deste await.
         const partnerProfile = await fetchProfile(partnerId);
+
+        // Verificar cancelamento APÓS o await (ponto de risco de race condition)
+        if (cancelled) return;
+
         const resolvedName =
           partnerProfile?.display_name || partnerProfile?.name || "Parceiro";
 
@@ -511,7 +521,9 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
           description: `Voltando para a sessão com ${resolvedName}`,
         });
       })
-      .catch(() => setIsRestoringSession(false));
+      .catch(() => { if (!cancelled) setIsRestoringSession(false); });
+
+    return () => { cancelled = true; };
   }, [userId, manager]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Disconnect countdown timer ─────────────────────────────────────────────

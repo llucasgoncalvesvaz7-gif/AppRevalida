@@ -592,7 +592,7 @@ export class RealtimeStateManager {
   private _onSessionConfigUpdatedEvent(e: RealtimeEvent) {
     const checklistId = e.payload?.checklistId as string | undefined;
     const tempoMin = e.payload?.tempoMin as number | undefined;
-    if (!checklistId || !tempoMin) return;
+    if (!checklistId || tempoMin === undefined) return;
     const config: SessionSyncConfig = {
       checklistId,
       tempoMin: tempoMin as 8 | 9 | 10,

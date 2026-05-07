@@ -92,7 +92,7 @@ async function loadProfileFromDb(userId: string): Promise<Profile | null> {
     .eq("id", userId)
     .single();
   if (error) {
-    console.log("[Auth] erro ao buscar profile:", error.message);
+    if (import.meta.env.DEV) console.warn("[Auth] erro ao buscar profile:", error.message);
     return null;
   }
   return data as Profile | null;
@@ -119,7 +119,7 @@ async function createProfileInDb(sbUser: SupabaseUser): Promise<Profile | null> 
     .select()
     .single();
   if (error) {
-    console.log("[Auth] erro ao criar profile:", error.message);
+    if (import.meta.env.DEV) console.warn("[Auth] erro ao criar profile:", error.message);
     return null;
   }
   return data as Profile | null;
@@ -142,7 +142,7 @@ async function updateStreakInDb(profile: Profile): Promise<Profile> {
     .select()
     .single();
   if (error) {
-    console.log("[Auth] erro ao atualizar streak:", error.message);
+    if (import.meta.env.DEV) console.warn("[Auth] erro ao atualizar streak:", error.message);
     return profile;
   }
   return (data as Profile) ?? profile;
@@ -156,12 +156,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loadProfile = useCallback(async (u: SupabaseUser): Promise<Profile | null> => {
     try {
       let p = await loadProfileFromDb(u.id);
-      console.log("[Auth] loadProfile result:", p?.id ?? "null");
 
       if (!p) {
-        console.log("[Auth] profile não encontrado, criando...");
         p = await createProfileInDb(u);
-        console.log("[Auth] createProfile result:", p?.id ?? "null");
       }
 
       if (p) {
@@ -172,41 +169,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       return null;
     } catch (e) {
-      console.log("[Auth] erro inesperado em loadProfile:", e);
+      if (import.meta.env.DEV) console.warn("[Auth] erro inesperado em loadProfile:", e);
       return null;
     }
   }, []);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
-      console.log("[Auth] Supabase não configurado");
       setIsLoading(false);
       return;
     }
 
     const init = async () => {
-      console.log("[Auth] init — getSession()");
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const u = session?.user ?? null;
-        console.log("[Auth] user:", u?.id ?? "null");
         setSbUser(u);
 
         if (u) {
           await loadProfile(u);
         }
       } catch (e) {
-        console.log("[Auth] erro em init:", e);
+        if (import.meta.env.DEV) console.warn("[Auth] erro em init:", e);
       } finally {
-        console.log("[Auth] setLoading(false)");
         setIsLoading(false);
       }
     };
 
     init();
 
-    const { data: sub } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log("[Auth] onAuthStateChange:", event);
+    const { data: sub } = supabase.auth.onAuthStateChange(async (_event, session) => {
       const u = session?.user ?? null;
       setSbUser(u);
       if (!u) {
@@ -309,9 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const user: User | null = sbUser ? supabaseUserToUser(sbUser, profile) : null;
   const isAuthenticated = !!sbUser;
-  const isAdmin = !!(profile?.is_admin ?? user?.role === "admin");
-
-  console.log("[Auth] user:", user?.email, "| profile:", !!profile, "| loading:", isLoading);
+  const isAdmin = !!(profile?.is_admin ?? (user?.role === "admin"));
 
   const value: AuthContextType = {
     user,

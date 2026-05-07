@@ -38,6 +38,7 @@ import Rankings from "@/pages/Rankings";
 import Conquistas from "@/pages/Conquistas";
 import Ajuda from "@/pages/Ajuda";
 import UsuariosLista from "@/pages/training/UsuariosLista";
+import PerfilPublico from "@/pages/PerfilPublico";
 import SelecaoPapel from "@/pages/training/SelecaoPapel";
 import PacienteConfig from "@/pages/training/PacienteConfig";
 import MedicoEspera from "@/pages/training/MedicoEspera";
@@ -185,6 +186,12 @@ function Router() {
           <AppShell>
             <UsuariosLista />
           </AppShell>
+        </ProtectedRoute>
+      </Route>
+
+      <Route path="/perfil/:userId">
+        <ProtectedRoute>
+          <PerfilPublico />
         </ProtectedRoute>
       </Route>
 

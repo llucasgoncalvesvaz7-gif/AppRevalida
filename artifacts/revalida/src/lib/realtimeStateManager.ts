@@ -153,8 +153,15 @@ export class RealtimeStateManager {
   private _partnerDisconnectTimer: number | null = null;
   private _partnerKnownDisconnected = false;
 
+  /**
+   * Rastreia se o canal de presença já conectou ao menos uma vez.
+   * isConnected só vira false DEPOIS de uma conexão estabelecida — nunca no estado
+   * inicial — para evitar banners de "reconectando" antes de qualquer tentativa real.
+   */
+  private _wasEverConnected = false;
+
   private _state: RealtimeState = {
-    isConnected: false,
+    isConnected: true, // Otimista: não mostrar banner de reconexão antes de conectar
     onlineUsers: [],
     pendingInvite: null,
     outgoingInviteTargetId: null,
@@ -206,6 +213,7 @@ export class RealtimeStateManager {
     this._userId = null;
     this._myStatus = "available";
     this._matchmakingLocked = false;
+    this._wasEverConnected = false;
     this._processedIds.clear();
     this._notify({
       isConnected: false,
@@ -314,12 +322,17 @@ export class RealtimeStateManager {
       })
       .subscribe(async (subStatus) => {
         if (subStatus === "SUBSCRIBED") {
+          this._wasEverConnected = true;
           this._notify({ isConnected: true });
           try {
             await ch.track({ user_id: uid, name: this._userName, status: this._myStatus });
           } catch {}
         } else if (subStatus === "CLOSED" || subStatus === "CHANNEL_ERROR") {
-          this._notify({ isConnected: false });
+          // Só marcar como desconectado se já teve uma conexão estabelecida.
+          // Isso evita o banner "reconectando" durante o carregamento inicial.
+          if (this._wasEverConnected) {
+            this._notify({ isConnected: false });
+          }
         }
       });
   }

@@ -265,6 +265,9 @@ export default function UsuariosLista() {
                 exit={{ opacity: 0, x: 8 }}
                 transition={{ duration: 0.25, delay: i * 0.02 }}
                 className="flex items-center gap-3 p-3 sm:p-4 hover:bg-muted/40 transition-colors"
+                onClick={u.isReal ? () => setLocation(`/perfil/${u.id}`) : undefined}
+                role={u.isReal ? "button" : undefined}
+                style={u.isReal ? { cursor: "pointer" } : undefined}
               >
                 {/* Avatar */}
                 <div className="relative shrink-0">

@@ -912,10 +912,12 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
     // Suprimir durante configuring_station (config/waiting sem config) e role-select.
     const inMonitoredPhase =
       status === "running" || (status === "waiting" && config !== null);
-    if (!realtimeState.isConnected && inMonitoredPhase) return "self_reconnecting";
+    // Nunca mostrar alertas para sessões solo/mock (IDs não-Supabase)
+    const hasRealPartner = isRealPartnerId(partnerId);
+    if (!realtimeState.isConnected && inMonitoredPhase && hasRealPartner) return "self_reconnecting";
     if (partnerDisconnected && inMonitoredPhase) return "partner_disconnected";
     return "connected";
-  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status, config]);
+  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status, config, partnerId]);
 
   const isSolo = partnerId === "__solo__";
 

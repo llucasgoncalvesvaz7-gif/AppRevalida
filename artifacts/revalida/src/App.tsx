@@ -31,6 +31,7 @@ import NoticiaEditor from "@/pages/admin/NoticiaEditor";
 import EsqueciSenha from "@/pages/EsqueciSenha";
 import RedefinirSenha from "@/pages/RedefinirSenha";
 import Observabilidade from "@/pages/admin/Observabilidade";
+import UsuariosAdmin from "@/pages/admin/UsuariosAdmin";
 import Resumos from "@/pages/Resumos";
 import Notas from "@/pages/Notas";
 import Plano from "@/pages/Plano";
@@ -309,6 +310,14 @@ function Router() {
         <AdminRoute>
           <AppShell>
             <Observabilidade />
+          </AppShell>
+        </AdminRoute>
+      </Route>
+
+      <Route path="/admin/usuarios">
+        <AdminRoute>
+          <AppShell>
+            <UsuariosAdmin />
           </AppShell>
         </AdminRoute>
       </Route>

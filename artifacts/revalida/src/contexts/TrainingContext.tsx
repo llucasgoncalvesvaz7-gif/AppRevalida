@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { MOCK_USERS, type TrainingUser } from "@/lib/trainingData";
 import type { Checklist } from "@/lib/checklistStorage";
 import { listAllChecklists } from "@/lib/checklistService";
-import { isSupabaseConfigured } from "@/lib/supabase";
+import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { fetchSessions, saveSession } from "@/lib/sessionService";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRealtime } from "@/contexts/RealtimeContext";
@@ -219,36 +219,79 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
   }, [userId]);
 
   // ── Users list ──
+
+  // Todos os perfis reais do banco — base da lista online/offline.
+  const [allProfiles, setAllProfiles] = useState<
+    { id: string; name: string; display_name: string | null }[]
+  >([]);
+  const profilesLoadedRef = useRef(false);
+
+  // Carrega todos os perfis cadastrados uma vez por sessão autenticada.
+  useEffect(() => {
+    if (!userId || !isSupabaseConfigured || profilesLoadedRef.current) return;
+    profilesLoadedRef.current = true;
+    supabase
+      .from("profiles")
+      .select("id, name, display_name")
+      .then(({ data }) => {
+        if (data)
+          setAllProfiles(
+            data as { id: string; name: string; display_name: string | null }[],
+          );
+      });
+  }, [userId]);
+
   const [users, setUsers] = useState<TrainingUser[]>(() => {
     const favs = loadFavorites();
     return MOCK_USERS.map((u) => ({ ...u, favorito: favs[u.id] ?? u.favorito }));
   });
 
+  // Deriva a lista fundindo perfis do banco com presença realtime.
+  // Regra:
+  //   online  → perfil em allProfiles E presente no canal realtime
+  //   offline → perfil em allProfiles e NÃO presente no canal realtime
+  // Fallback: mocks apenas se nenhum perfil real disponível (ex.: Supabase offline).
   useEffect(() => {
     const favs = loadFavorites();
-    if (onlineUsers.length > 0) {
-      const realUsers: TrainingUser[] = onlineUsers.map((u) => ({
-        id: u.user_id,
-        nome: u.name,
-        online: u.status !== "in_session",
+    const onlineMap = new Map(onlineUsers.map((u) => [u.user_id, u]));
+
+    // Base: todos os perfis do banco, excluindo o próprio usuário logado
+    const profileMap = new Map<string, { id: string; name: string; display_name: string | null }>();
+    for (const p of allProfiles) {
+      if (p.id !== userId) profileMap.set(p.id, p);
+    }
+
+    // Adiciona usuários online que ainda não estão em allProfiles
+    // (edge case: novo cadastro antes do próximo fetch de perfis)
+    for (const ou of onlineUsers) {
+      if (!profileMap.has(ou.user_id) && ou.user_id !== userId) {
+        profileMap.set(ou.user_id, { id: ou.user_id, name: ou.name, display_name: null });
+      }
+    }
+
+    const realUsers: TrainingUser[] = Array.from(profileMap.values()).map((p) => {
+      const presence = onlineMap.get(p.id);
+      return {
+        id: p.id,
+        nome: p.display_name?.trim() || p.name?.trim() || "Usuário",
+        online: onlineMap.has(p.id),
         nota: 0,
-        favorito: favs[u.user_id] ?? false,
+        favorito: favs[p.id] ?? false,
         estacoes: 0,
         isReal: true,
-        userStatus: u.status,
-      }));
-      const mockWithFavs = MOCK_USERS.map((u) => ({
-        ...u,
-        favorito: favs[u.id] ?? u.favorito,
-        isReal: false,
-      }));
-      setUsers([...realUsers, ...mockWithFavs]);
+        userStatus: presence?.status ?? "available",
+      };
+    });
+
+    if (realUsers.length > 0) {
+      setUsers(realUsers);
     } else {
+      // Fallback somente se nenhum perfil real disponível
       setUsers(
         MOCK_USERS.map((u) => ({ ...u, favorito: favs[u.id] ?? u.favorito, isReal: false })),
       );
     }
-  }, [onlineUsers]);
+  }, [allProfiles, onlineUsers, userId]);
 
   const [search, setSearch] = useState("");
 

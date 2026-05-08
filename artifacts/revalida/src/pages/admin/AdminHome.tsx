@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { ClipboardList, BookOpen, Newspaper, Settings, Activity, ArrowRight } from "lucide-react";
+import { ClipboardList, BookOpen, Newspaper, Settings, Activity, ArrowRight, Users } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -43,6 +43,15 @@ export default function AdminHome() {
       colorClass: "border-emerald-500",
       iconColor: "text-emerald-500",
       action: () => setLocation("/admin/observabilidade")
+    },
+    {
+      title: "Gerenciar usuários",
+      subtitle: "Perfis, suspensões e advertências",
+      icon: Users,
+      color: "orange",
+      colorClass: "border-orange-500",
+      iconColor: "text-orange-500",
+      action: () => setLocation("/admin/usuarios")
     },
     {
       title: "Configurações",

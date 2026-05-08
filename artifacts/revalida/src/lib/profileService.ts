@@ -17,6 +17,9 @@ export interface Profile {
   avg_rating: number | null;
   rating_count: number | null;
   avatar_url: string | null;
+  is_suspended: boolean;
+  suspended_until: string | null;
+  suspension_reason: string | null;
   created_at: string;
   updated_at: string;
 }

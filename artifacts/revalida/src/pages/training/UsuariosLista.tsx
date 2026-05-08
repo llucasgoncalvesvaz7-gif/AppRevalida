@@ -124,6 +124,20 @@ export default function UsuariosLista() {
     fetchRealUserData(realIds).then(setRealData);
   }, [users]);
 
+  // Re-busca ratings quando uma avaliação é submetida em qualquer aba
+  useEffect(() => {
+    const handleRatingsUpdated = () => {
+      const realIds = users
+        .filter((u) => u.isReal)
+        .map((u) => u.id);
+      if (realIds.length === 0) return;
+      fetchedKeyRef.current = ""; // invalida cache para forçar re-fetch
+      fetchRealUserData(realIds).then(setRealData);
+    };
+    window.addEventListener("ratings-updated", handleRatingsUpdated);
+    return () => window.removeEventListener("ratings-updated", handleRatingsUpdated);
+  }, [users]);
+
   // Filtragem + ordenação (inclui dados reais para busca e tiebreaker)
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

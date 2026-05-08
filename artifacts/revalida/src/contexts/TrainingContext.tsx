@@ -914,10 +914,18 @@ export function TrainingProvider({ children }: { children: React.ReactNode }) {
       status === "running" || (status === "waiting" && config !== null);
     // Nunca mostrar alertas para sessões solo/mock (IDs não-Supabase)
     const hasRealPartner = isRealPartnerId(partnerId);
+
+    // REGRA PRINCIPAL: se o parceiro está visível na lista de presença realtime,
+    // a conexão está CLARAMENTE funcionando — limpar qualquer banner imediatamente.
+    // A presença do parceiro em onlineUsers é a evidência mais forte de canal saudável.
+    if (hasRealPartner && onlineUsers.some((u) => u.user_id === partnerId)) {
+      return "connected";
+    }
+
     if (!realtimeState.isConnected && inMonitoredPhase && hasRealPartner) return "self_reconnecting";
     if (partnerDisconnected && inMonitoredPhase) return "partner_disconnected";
     return "connected";
-  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status, config, partnerId]);
+  }, [isRestoringSession, realtimeState.isConnected, partnerDisconnected, status, config, partnerId, onlineUsers]);
 
   const isSolo = partnerId === "__solo__";
 

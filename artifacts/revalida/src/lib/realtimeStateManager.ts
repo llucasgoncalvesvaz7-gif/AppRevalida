@@ -326,7 +326,17 @@ export class RealtimeStateManager {
           this._notify({ isConnected: true });
           try {
             await ch.track({ user_id: uid, name: this._userName, status: this._myStatus });
+            // Força releitura imediata após track — captura usuários que já estavam presentes
+            // antes da nossa subscrição (sync pode ter chegado antes do track completar)
+            this._notify({ onlineUsers: extract() });
           } catch {}
+          // Segunda releitura com delay: Supabase pode levar até ~2s para propagar
+          // presença existente ao novo subscriber
+          window.setTimeout(() => {
+            if (this._presenceChannel === ch) {
+              this._notify({ onlineUsers: extract() });
+            }
+          }, 2000);
         } else if (subStatus === "CLOSED" || subStatus === "CHANNEL_ERROR") {
           // Só marcar como desconectado se já teve uma conexão estabelecida.
           // Isso evita o banner "reconectando" durante o carregamento inicial.

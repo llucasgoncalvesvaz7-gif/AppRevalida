@@ -125,6 +125,19 @@ export default function PerfilPublico() {
     });
   }, [userId]);
 
+  // Re-carrega o perfil quando uma avaliação for submetida para este usuário
+  useEffect(() => {
+    const handleRatingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ ratedId: string }>).detail;
+      if (!userId || (detail?.ratedId && detail.ratedId !== userId)) return;
+      Promise.all([fetchProfile(userId), fetchExtra(userId)]).then(([prof, ext]) => {
+        if (prof) { setProfile(prof); setExtra(ext); }
+      });
+    };
+    window.addEventListener("ratings-updated", handleRatingsUpdated);
+    return () => window.removeEventListener("ratings-updated", handleRatingsUpdated);
+  }, [userId]);
+
   if (loading) {
     return (
       <div className="min-h-[100dvh] flex items-center justify-center bg-background">

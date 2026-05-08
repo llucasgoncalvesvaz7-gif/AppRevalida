@@ -803,6 +803,11 @@ function RatingCard({
     setSubmitted(true);
     if (!result.ok) {
       toast.error("Não foi possível enviar a avaliação. Tente novamente.");
+    } else {
+      // Sinaliza para todos os componentes que exibem ratings que recarreguem
+      window.dispatchEvent(
+        new CustomEvent("ratings-updated", { detail: { ratedId: partnerId } }),
+      );
     }
   };
 
